@@ -24,13 +24,15 @@ module Garnet::Platform
         ::GLFW.window_hint(::GLFW::WindowHint::ClientAPI, ::GLFW::ClientAPI::None)
         ::GLFW.window_hint(::GLFW::WindowHint::Visible, visible)
         window = ::GLFW::Window.new(width, height, title)
-        host = nil
         begin
           host = new(window)
-          yield host
+          begin
+            yield host
+          ensure
+            host.close_presenter
+            host.mark_closed
+          end
         ensure
-          host.try &.close_presenter
-          host.try &.mark_closed
           window.close
         end
       end
