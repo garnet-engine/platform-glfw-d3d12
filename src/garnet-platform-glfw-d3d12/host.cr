@@ -12,13 +12,19 @@ module Garnet::Platform
     # can be created on a render thread.
     getter hwnd : Void*
     @presenter : D3D12Presenter? = nil
+    @renderer : Garnet::D3D12::Renderer? = nil
     @closed = false
     @vsync = true
 
-    # Yields a host for a new window; the presenter (if any) and the window
-    # are closed when the block exits. GLFW runs on the calling thread,
-    # which must be the main thread.
-    def self.open(width : Int32, height : Int32, title : String, visible = true, &)
+    # Yields a host for a new window; the renderer and presenter (if any)
+    # and the window are closed when the block exits. GLFW runs on the
+    # calling thread, which must be the main thread.
+    #
+    # With *renderer*, the host creates a `Garnet::D3D12::Renderer` and its
+    # presenter on the calling thread (see `#create_renderer`). Otherwise
+    # call `#create_renderer` on the thread that will own the renderer, or
+    # pass your own device to `#create_presenter`.
+    def self.open(width : Int32, height : Int32, title : String, visible = true, *, renderer : Bool = false, &)
       ::GLFW.run do
         ::GLFW.default_window_hints
         ::GLFW.window_hint(::GLFW::WindowHint::ClientAPI, ::GLFW::ClientAPI::None)
@@ -27,8 +33,10 @@ module Garnet::Platform
         begin
           host = new(window)
           begin
+            host.create_renderer if renderer
             yield host
           ensure
+            host.close_renderer
             host.close_presenter
             host.mark_closed
           end
@@ -74,6 +82,71 @@ module Garnet::Platform
       @presenter
     end
 
+    # Creates a Direct3D 12 renderer and a presenter on its device and queue
+    # (with sRGB render target views, so the renderer's linear output looks
+    # as on the other backends), and attaches the presenter to it. The
+    # calling thread owns both. Raises if a renderer or presenter exists.
+    def create_renderer(*, buffer_count : Int = 3) : Garnet::D3D12::Renderer
+      check_open
+      raise D3D12HostError.new("Direct3D 12 GLFW host already has a renderer") if @renderer
+      created = Garnet::D3D12::Renderer.new
+      begin
+        presenter = create_presenter(created.device, created.queue, buffer_count: buffer_count,
+          view_format: ::D3D12::Format::R8G8B8A8UnormSrgb)
+        created.vsync = @vsync
+        created.presentation = presenter
+      rescue error
+        close_presenter
+        created.close
+        raise error
+      end
+      @renderer = created
+    end
+
+    # The renderer. Raises before `#create_renderer`.
+    def renderer : Garnet::D3D12::Renderer
+      @renderer || raise D3D12HostError.new("Direct3D 12 GLFW host has no renderer yet; call create_renderer on its owner thread")
+    end
+
+    def renderer? : Garnet::D3D12::Renderer?
+      @renderer
+    end
+
+    # Detaches and closes the presenter, then closes the renderer, on their
+    # owner thread. Repeated calls have no effect.
+    def close_renderer : Nil
+      if renderer = @renderer
+        @renderer = nil
+        renderer.presentation = nil unless renderer.closed?
+        close_presenter
+        renderer.close
+      end
+    end
+
+    # Presents *texture* (rendered by `#renderer`) stretched over the
+    # framebuffer.
+    def present(texture : Garnet::Graphics::Texture) : Nil
+      check
+      width, height = window.framebuffer_size
+      renderer.present(texture, width, height)
+    end
+
+    # Presents *texture* like `#present(texture)` and returns the back
+    # buffer as it was shown: sRGB-encoded RGBA8, read back from the GPU.
+    # Returns `nil` when nothing was presented (a minimised window).
+    def capture(texture : Garnet::Graphics::Texture) : Garnet::Graphics::Image?
+      check
+      width, height = window.framebuffer_size
+      capture = nil.as(D3D12FrameCapture?)
+      renderer.present(texture, width, height) { |list| capture = presenter.capture(list) }
+      frame = capture || return
+      begin
+        Garnet::Graphics::Image.new(frame.width, frame.height, frame.rgba, color_space: Garnet::Graphics::ColorSpace::SRGB)
+      ensure
+        frame.release
+      end
+    end
+
     # Closes the presenter on its owner thread. Repeated calls have no effect.
     def close_presenter : Nil
       if presenter = @presenter
@@ -83,7 +156,7 @@ module Garnet::Platform
     end
 
     # Whether presentation waits for vertical blank; applies to the current
-    # presenter and to one created later.
+    # presenter and renderer, and to ones created later.
     def vsync? : Bool
       @vsync
     end
@@ -92,6 +165,7 @@ module Garnet::Platform
     def vsync=(value : Bool) : Bool
       @vsync = value
       @presenter.try &.vsync = value
+      @renderer.try &.vsync = value
       value
     end
 

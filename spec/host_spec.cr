@@ -76,5 +76,41 @@ require "../src/garnet-platform-glfw-d3d12"
         [list, allocator, queue, device, adapter, factory].each(&.release)
       end
     end
+
+    it "owns a Garnet renderer that presents its textures through the presenter" do
+      Garnet::Platform::D3D12GLFWHost.open(96, 64, "d3d12 renderer spec", visible: false, renderer: true) do |host|
+        renderer = host.renderer
+        renderer.presentation?.should be(host.presenter)
+        host.presenter.view_format.should eq(D3D12::Format::R8G8B8A8UnormSrgb)
+        expect_raises(Garnet::Platform::D3D12HostError, /already has a renderer/) { host.create_renderer }
+        host.vsync = false
+        renderer.vsync?.should be_false
+        host.presenter.vsync?.should be_false
+
+        width, height = host.framebuffer_size
+        quad = Garnet::Graphics::Mesh.new(
+          Garnet::Graphics::Stream(Float32).new([-1_f32, 1_f32, -1_f32, -1_f32, 1_f32, 1_f32, 1_f32, -1_f32]),
+          Garnet::Graphics::Stream(Float32).new([0_f32, 0_f32, 0_f32, 1_f32, 1_f32, 0_f32, 1_f32, 1_f32]),
+          Garnet::Graphics::Stream(UInt32).new([0_u32, 1_u32, 2_u32, 2_u32, 1_u32, 3_u32]))
+        # Left half linear red at half intensity, right half green: the
+        # sRGB view encodes 0.5 as 188.
+        image = Garnet::Graphics::Image.new(2, 1, Bytes[128, 0, 0, 255, 0, 255, 0, 255], color_space: Garnet::Graphics::ColorSpace::Linear)
+        draw = Garnet::Graphics::Draw.new(quad, Garnet::Graphics::Material.new(Garnet::Graphics::TextureRegion.new(Garnet::Graphics::Texture.new(image))))
+        output = renderer.render([draw], Garnet::Graphics::RenderTarget.new(width, height))
+        3.times { host.present(output) }
+        shown = host.capture(output).should_not be_nil
+        {shown.width, shown.height}.should eq({width, height})
+        left = shown.bytes[(height // 2 * width + 2) * 4, 4]
+        right = shown.bytes[(height // 2 * width + width - 3) * 4, 4]
+        left[0].to_i.should be_close(188, 2)
+        left[1].should eq(0)
+        right.should eq(Bytes[0, 255, 0, 255])
+
+        host.close_renderer
+        host.renderer?.should be_nil
+        host.presenter?.should be_nil
+        renderer.closed?.should be_true
+      end
+    end
   end
 {% end %}
