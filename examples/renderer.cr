@@ -70,9 +70,9 @@ Garnet::Platform::D3D12GLFWHost.open(640, 480, "Garnet • Direct3D 12 renderer"
       eye = V.new(3.2_f32 * Math.sin(angle * 0.3).to_f32, 2.2_f32, 3.2_f32 * Math.cos(angle * 0.3).to_f32)
       camera = M.perspective(0.9_f32, width / height.to_f32, 0.1_f32, 30_f32) * M.look_at(eye, V.new(0_f32, 0.4_f32, 0_f32))
       draws = [
-        G::Draw3D.new(floor, material: G::Material3D.new(tint: Garnet::Color.new(0.75_f32, 0.72_f32, 0.68_f32, 1_f32))),
+        G::Draw3D.new(floor, material: G::Material3D.new(tint: Garnet::Color.new(0.42_f32, 0.4_f32, 0.38_f32, 1_f32), physical: G::PhysicalMaterial3D.new(roughness: 0.9_f32))),
         G::Draw3D.new(ball, M.identity.translate(0_f32, 0.8_f32 + 0.2_f32 * Math.sin(angle).to_f32, 0_f32),
-          material: G::Material3D.new(texture: checker, physical: G::PhysicalMaterial3D.new(roughness: 0.4_f32))),
+          material: G::Material3D.new(texture: checker, sampler: G::Sampler3D.new(G::Filter::Nearest), physical: G::PhysicalMaterial3D.new(roughness: 0.4_f32))),
       ]
       shadow = G::Shadow3D.cascaded(sun, camera, 512, draws, near: 0.1_f32, far: 30_f32)
       frame = G::Frame3D.new(draws, camera, G::RenderTarget.new(width, height), Garnet::Color.new(0.08_f32, 0.09_f32, 0.14_f32, 1_f32),
