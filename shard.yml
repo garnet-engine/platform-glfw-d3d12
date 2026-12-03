@@ -1,0 +1,12 @@
+name: garnet-platform-glfw-d3d12
+version: 0.1.0
+crystal: ">= 1.19.1"
+license: MIT
+description: GLFW window host with DXGI flip-model presentation for Garnet Direct3D 12
+dependencies:
+  glfw:
+    github: garnet-engine/glfw.cr
+    branch: main
+  d3d12:
+    github: garnet-engine/d3d12.cr
+    branch: main

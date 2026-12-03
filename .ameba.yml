@@ -1,0 +1,7 @@
+# Ameba configuration (https://github.com/crystal-ameba/ameba)
+Globs:
+  - "**/*.cr"
+  - "!lib/**"
+  - "!bin/**"
+
+Version: "1.7.0"

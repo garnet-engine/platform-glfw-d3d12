@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Direct3D 12 and Win32 windows exist only on Windows. Linux type-checks
+  # the host and example and cross-compiles them for x86_64-pc-windows-msvc.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: 1.19.1
+
+      - name: Install shards
+        run: shards install
+
+      - name: Type-check library and example
+        run: crystal build --no-codegen examples/triangle.cr
+
+      - name: Cross-compile the example and specs for Windows
+        run: |
+          mkdir -p bin
+          crystal build --cross-compile --target x86_64-pc-windows-msvc examples/triangle.cr -o bin/triangle
+          crystal build --cross-compile --target x86_64-pc-windows-msvc spec/host_spec.cr -o bin/specs
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      GLFW_VERSION: "3.4"
+      # The runners have no GPU: use WARP, Direct3D 12's software rasteriser.
+      GARNET_D3D12_WARP: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: 1.19.1
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install GLFW
+        run: |
+          curl -fsSL -o glfw.zip "https://github.com/glfw/glfw/releases/download/${GLFW_VERSION}/glfw-${GLFW_VERSION}.bin.WIN64.zip"
+          unzip -q glfw.zip -d "$RUNNER_TEMP"
+          glfw_lib="$(cygpath -w "$RUNNER_TEMP/glfw-${GLFW_VERSION}.bin.WIN64/lib-vc2022")"
+          echo "CRYSTAL_LIBRARY_PATH=$(crystal env CRYSTAL_LIBRARY_PATH);${glfw_lib}" >> "$GITHUB_ENV"
+          echo "${glfw_lib}" >> "$GITHUB_PATH"
+
+      - name: Install shards
+        run: shards install
+
+      - name: Build the triangle example
+        run: |
+          mkdir -p bin
+          crystal build examples/triangle.cr -o bin/triangle.exe
+
+      # Presents frames through the DXGI flip-model swapchain on WARP and
+      # reads the last back buffer back into a PNG.
+      - name: Present frames and capture the last one
+        env:
+          GARNET_EXAMPLE_FRAMES: "30"
+          GARNET_CAPTURE: shots/triangle.png
+        run: ./bin/triangle.exe
+
+      - name: Check the frame capture
+        run: python .github/scripts/check_capture.py shots/triangle.png
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d3d12-triangle-capture
+          path: shots/
+          if-no-files-found: ignore
+
+      - name: Run specs on WARP
+        run: crystal spec --verbose
