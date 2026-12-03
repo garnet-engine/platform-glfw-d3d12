@@ -10,3 +10,6 @@ dependencies:
   d3d12:
     github: garnet-engine/d3d12.cr
     branch: main
+  garnet-renderer-d3d12:
+    github: garnet-engine/renderer-d3d12
+    branch: main

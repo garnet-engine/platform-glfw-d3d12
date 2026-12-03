@@ -6,11 +6,14 @@ client API (`GLFW_CLIENT_API = GLFW_NO_API`), takes its `HWND` from
 `glfwGetWin32Window`, and presents through a DXGI flip-model swapchain
 (`DXGI_SWAP_EFFECT_FLIP_DISCARD`) with resize handling and vsync on or off.
 
-The host never creates a Direct3D 12 device. The code that renders (the
-Garnet Direct3D 12 renderer, or an application using
-[d3d12.cr](https://github.com/garnet-engine/d3d12.cr) directly) passes its
-device and direct command queue to `create_presenter`, just as
-`platform-glfw-vulkan` hands its window surface to the Vulkan renderer.
+The host can own a [Garnet Direct3D 12
+renderer](https://github.com/garnet-engine/renderer-d3d12), as
+`platform-glfw-vulkan` owns a Vulkan renderer: `open(..., renderer: true)`
+or `create_renderer` creates one, makes a presenter on its device and
+queue, and attaches it, so `host.present(texture)` shows the renderer's
+output. Applications using [d3d12.cr](https://github.com/garnet-engine/d3d12.cr)
+directly instead pass their own device and direct command queue to
+`create_presenter`.
 
 ## Installation
 
@@ -32,6 +35,35 @@ On other platforms the shard compiles, so dependents can be type-checked,
 but opening a host raises `Garnet::Platform::D3D12HostError`.
 
 ## Usage
+
+### With the Garnet renderer
+
+```crystal
+require "garnet-platform-glfw-d3d12"
+
+Garnet::Platform::D3D12GLFWHost.open(1280, 720, "Game", renderer: true) do |host|
+  renderer = host.renderer # Garnet::D3D12::Renderer
+  while host.poll_events
+    width, height = host.framebuffer_size
+    next if width == 0 || height == 0
+    output = renderer.render(draws, Garnet::Graphics::RenderTarget.new(width, height))
+    host.present(output) # or host.capture(output) to read the shown frame back
+  end
+end
+```
+
+`create_renderer` (on the thread that will own the renderer) creates the
+renderer and a presenter whose render target views are sRGB
+(`R8G8B8A8UnormSrgb` over an `R8G8B8A8Unorm` swapchain), so the renderer's
+linear output looks the same as on the other backends, and attaches it with
+`renderer.presentation =`. `D3D12Presenter` implements
+`Garnet::D3D12::Presentation`. `present(texture)` stretches the texture over
+the framebuffer; `capture(texture)` presents it and returns the back buffer
+as shown, as an sRGB `Garnet::Graphics::Image`. `close_renderer` detaches
+and closes the presenter, then closes the renderer; leaving the `open` block
+does this too.
+
+### With your own device
 
 ```crystal
 require "garnet-platform-glfw-d3d12"
@@ -71,7 +103,12 @@ The host also reports `framebuffer_size`, `logical_size`, `focused?`,
 GLFW hosts. Feed input with `Garnet::Platform::GLFWInput` from
 `garnet-platform-glfw/input`, which works with any GLFW window.
 
-### Example
+### Examples
+
+[`examples/renderer.cr`](examples/renderer.cr) renders a lit, cascade-shadowed
+3D scene with SSAO and edge lines under a spinning 2D quad with the Garnet
+renderer; it takes the same environment variables as the triangle example
+below (`GARNET_CAPTURE` writes the last presented frame).
 
 [`examples/triangle.cr`](examples/triangle.cr) draws a spinning triangle with
 d3d12.cr directly:
@@ -88,11 +125,13 @@ crystal run examples/triangle.cr
 
 ## CI
 
-The Windows job builds the example, presents 30 frames on WARP, reads the
-last back buffer back into a PNG, checks its pixels
-(`.github/scripts/check_capture.py`), uploads it as an artifact and runs the
-host spec (hidden window, presenting, capture, resize, vsync). The Linux job
-type-checks the host and cross-compiles the example and spec for
+The Windows job builds both examples, presents 30 frames of each on WARP,
+reads the last back buffer back into a PNG, checks its pixels
+(`.github/scripts/check_capture.py` and `check_renderer_capture.py`),
+uploads the captures as an artifact and runs the host spec (hidden window,
+presenting, capture, resize, vsync, and a host-owned renderer presenting its
+textures through an sRGB view). The Linux job
+type-checks the host and cross-compiles the examples and spec for
 `x86_64-pc-windows-msvc`; lint runs Ameba.
 
 ## Contributing

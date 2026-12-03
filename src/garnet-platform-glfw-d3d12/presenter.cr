@@ -51,6 +51,8 @@ module Garnet::Platform
   # `#back_buffer` from `Present` to `RenderTarget` and back while drawing
   # into `#render_target_view`, execute them on the queue, then `#present`.
   class D3D12Presenter
+    include Garnet::D3D12::Presentation
+
     getter device : ::D3D12::Device
     getter queue : ::D3D12::CommandQueue
     getter swap_chain : ::D3D12::SwapChain
@@ -80,8 +82,8 @@ module Garnet::Platform
       raise ArgumentError.new("flip-model swapchains need 2 to 16 buffers") unless 2 <= buffer_count <= 16
       @buffer_count = buffer_count.to_i32
       @view_format = view_format || @format
-      @width = Math.max(width.to_i32, 1)
-      @height = Math.max(height.to_i32, 1)
+      @width = ::Math.max(width.to_i32, 1)
+      @height = ::Math.max(height.to_i32, 1)
       factory = ::D3D12::Factory.create
       begin
         @tearing_supported = factory.tearing_supported?

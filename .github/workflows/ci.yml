@@ -26,12 +26,15 @@ jobs:
         run: shards install
 
       - name: Type-check library and example
-        run: crystal build --no-codegen examples/triangle.cr
+        run: |
+          crystal build --no-codegen examples/triangle.cr
+          crystal build --no-codegen examples/renderer.cr
 
       - name: Cross-compile the example and specs for Windows
         run: |
           mkdir -p bin
           crystal build --cross-compile --target x86_64-pc-windows-msvc examples/triangle.cr -o bin/triangle
+          crystal build --cross-compile --target x86_64-pc-windows-msvc examples/renderer.cr -o bin/renderer
           crystal build --cross-compile --target x86_64-pc-windows-msvc spec/host_spec.cr -o bin/specs
 
   windows:
@@ -80,10 +83,25 @@ jobs:
       - name: Check the frame capture
         run: python .github/scripts/check_capture.py shots/triangle.png
 
+      - name: Build the renderer example
+        run: crystal build examples/renderer.cr -o bin/renderer.exe
+
+      # Renders a lit, shadowed 3D scene with SSAO and edge lines under a 2D
+      # overlay with the Garnet Direct3D 12 renderer, presents 30 frames on
+      # WARP and captures the last back buffer.
+      - name: Present renderer frames and capture the last one
+        env:
+          GARNET_EXAMPLE_FRAMES: "30"
+          GARNET_CAPTURE: shots/renderer.png
+        run: ./bin/renderer.exe
+
+      - name: Check the renderer capture
+        run: python .github/scripts/check_renderer_capture.py shots/renderer.png
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: d3d12-triangle-capture
+          name: d3d12-captures
           path: shots/
           if-no-files-found: ignore
 
